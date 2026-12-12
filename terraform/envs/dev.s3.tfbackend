@@ -1,0 +1,6 @@
+# Replace the bucket name with the output of terraform/bootstrap.
+bucket       = "REPLACE-WITH-STATE-BUCKET"
+key          = "eks-gitops-platform/dev.tfstate"
+region       = "eu-central-1"
+encrypt      = true
+use_lockfile = true
