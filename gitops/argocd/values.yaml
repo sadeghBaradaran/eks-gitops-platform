@@ -1,0 +1,29 @@
+# Argo CD Helm values shared by EKS (Terraform) and the local kind cluster (Makefile).
+global:
+  domain: argocd.local
+
+configs:
+  params:
+    # TLS is terminated outside Argo CD (or skipped for port-forward access).
+    server.insecure: true
+
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
+
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+server:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
