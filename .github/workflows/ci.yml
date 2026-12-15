@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - run: go vet ./...
+        working-directory: app
+      - run: go test -race ./...
+        working-directory: app
+      - name: Build image (no push)
+        run: docker build -t pulse:ci app
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+      - name: Lint
+        run: |
+          helm lint charts/pulse -f charts/pulse/values-dev.yaml
+          helm lint charts/pulse -f charts/pulse/values-prod.yaml
+      - name: Validate rendered manifests against the Kubernetes schema
+        run: |
+          go install github.com/yannh/kubeconform/cmd/kubeconform@latest
+          for env in dev prod; do
+            helm template pulse charts/pulse -f charts/pulse/values-$env.yaml \
+              | "$(go env GOPATH)/bin/kubeconform" -strict -summary
+          done
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -recursive -check
+        working-directory: terraform
+      - name: Validate
+        run: |
+          for dir in terraform terraform/bootstrap; do
+            terraform -chdir=$dir init -backend=false -input=false
+            terraform -chdir=$dir validate
+          done

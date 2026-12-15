@@ -1,3 +1,124 @@
 # eks-gitops-platform
 
-Kubernetes platform on AWS EKS, built with Terraform and deployed with Argo CD. Work in progress.
+[![CI](https://github.com/sadeghBaradaran/eks-gitops-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/sadeghBaradaran/eks-gitops-platform/actions/workflows/ci.yml)
+
+A Kubernetes platform on AWS EKS where **Terraform builds the cluster once and Git drives everything after it**. Argo CD watches this repository and keeps each cluster in the state described here: changing a file in `gitops/` or `charts/` is the only way to deploy.
+
+The same GitOps setup runs on a local [kind](https://kind.sigs.k8s.io/) cluster, so you can try the whole flow without an AWS account.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  dev([Engineer]) -->|git push| repo[(GitHub repo)]
+  dev -->|terraform apply| tf[Terraform]
+
+  subgraph aws[AWS account]
+    tf --> vpc[VPC: 3 AZs, public and private subnets]
+    tf --> eks[EKS cluster + managed node group]
+    tf -->|Helm| argocd[Argo CD]
+    tf -->|Helm| root[root Application]
+
+    subgraph cluster[EKS cluster]
+      argocd
+      root -->|app-of-apps| pulse[pulse Application]
+      pulse --> deploy[Deployment, Service, HPA, PDB]
+    end
+  end
+
+  argocd -->|polls| repo
+  deploy -->|pulls image| ghcr[(GHCR)]
+```
+
+**Flow:**
+1. `terraform apply` creates the VPC, the EKS cluster, Argo CD, and one *root* Application.
+2. The root Application points at `gitops/clusters/<env>/` and creates every Application it finds there (the app-of-apps pattern).
+3. Each Application renders a Helm chart from this repo and syncs it to the cluster. Drift is reverted automatically (`selfHeal`), and deleted files are pruned.
+
+## Repository layout
+
+```
+app/                  Go service "pulse": JSON endpoint, health probes, Prometheus metrics
+charts/pulse/         Helm chart, with values-dev.yaml and values-prod.yaml
+gitops/
+  argocd/values.yaml  Argo CD install values (shared by EKS and kind)
+  clusters/dev/       Applications deployed to the dev cluster
+  clusters/prod/      Applications deployed to the prod cluster
+  root-local.yaml     Root Application for the local kind cluster
+terraform/
+  bootstrap/          One-time S3 bucket for remote state
+  envs/               Per-environment tfvars and backend config
+  *.tf                VPC, EKS, Argo CD
+local/                kind cluster config
+.github/workflows/    CI (test, lint, validate) and image release
+```
+
+## Quick start: local (free)
+
+Needs Docker, kind, kubectl and Helm.
+
+```bash
+make local-up          # kind cluster + Argo CD + root app
+make argocd-password   # admin password
+make argocd-ui         # http://localhost:8081, user: admin
+make app               # http://localhost:8080
+make local-down
+```
+
+## Deploy to AWS
+
+Needs the AWS CLI with credentials, and Terraform ≥ 1.10.
+
+```bash
+# 1. Once per account: create the state bucket
+terraform -chdir=terraform/bootstrap init
+terraform -chdir=terraform/bootstrap apply
+# Put the printed bucket name into terraform/envs/dev.s3.tfbackend
+
+# 2. Create the dev environment (about 15 minutes)
+make tf-init ENV=dev
+make tf-plan ENV=dev
+make tf-apply ENV=dev
+
+# 3. Connect kubectl, then watch Argo CD deploy the app
+aws eks update-kubeconfig --name gitops-dev --region eu-central-1
+kubectl -n argocd get applications
+
+# 4. Tear it down when you are done
+make tf-destroy ENV=dev
+```
+
+**Cost:** dev runs about $0.20 an hour plus data transfer: the EKS control plane ($0.10), one NAT gateway, and 2 Spot `t3.medium` nodes. Destroy it after each session.
+
+## Environments
+
+| | dev | prod |
+|---|---|---|
+| Nodes | 2 × Spot `t3.medium` / `t3a.medium` | 3 to 6 × on-demand `m6i.large` |
+| NAT gateways | 1 shared | 1 per AZ |
+| pulse replicas | 1 | 3 to 10, autoscaled on CPU |
+| PodDisruptionBudget | off | `minAvailable: 1` |
+
+## Design decisions
+
+- **Terraform stops at Argo CD.** Terraform owns AWS resources and the bootstrap. Everything inside the cluster is owned by Argo CD. One owner per resource avoids the two tools fighting over the same object.
+- **The root Application is created through the `argocd-apps` Helm chart**, not `kubernetes_manifest`. `kubernetes_manifest` needs a reachable cluster at plan time, which breaks the first `terraform apply`.
+- **S3 native state locking** (`use_lockfile`, Terraform 1.10+) instead of a DynamoDB lock table: one resource less to create and pay for.
+- **EKS access entries** instead of the `aws-auth` ConfigMap, and the Helm provider authenticates with a short-lived `aws eks get-token`. No kubeconfig or static credentials end up in state.
+- **Plain Application manifests per environment**, not an ApplicationSet. With two environments, explicit files are easier to review. An ApplicationSet starts to pay off around the third or fourth environment.
+- **Spot nodes for dev, with two instance types.** This is cheaper, and two types lower the odds of capacity errors. Prod stays on-demand.
+- **Hardened pods by default:** non-root distroless image, read-only root filesystem, all capabilities dropped, seccomp `RuntimeDefault`, no service account token mounted, and pods spread across zones.
+- **Graceful shutdown:** on `SIGTERM` the service fails readiness first, waits for the Service to stop routing to it, then drains in-flight requests. Rolling updates drop no requests.
+
+## Releasing a new app version
+
+1. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The release workflow builds a multi-arch image and pushes it to `ghcr.io/sadeghbaradaran/pulse:0.1.0`.
+2. The first time only: make the `pulse` package public in GitHub → Packages, so clusters can pull it without credentials.
+3. Bump `appVersion` in `charts/pulse/Chart.yaml` and merge. Argo CD rolls it out.
+
+## Roadmap
+
+- [ ] CI/CD with security gates: image scanning, signing, and automatic image bumps (no manual step 3)
+- [ ] Observability: Prometheus, Grafana, Loki, and OpenTelemetry, deployed through Argo CD
+- [ ] Ingress through the AWS Load Balancer Controller with Pod Identity
+- [ ] Chaos and cost lab: failure drills with postmortems, plus an Infracost report
