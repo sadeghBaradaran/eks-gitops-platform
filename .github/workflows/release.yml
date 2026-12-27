@@ -1,7 +1,7 @@
 name: Release image
 
 # Push a tag like v0.1.0 to scan, publish, sign and attest
-# ghcr.io/<owner>/pulse:0.1.0.
+# ghcr.io/<owner>/pulse:0.1.0, then open the pull request that deploys it.
 on:
   push:
     tags: ["v*"]
@@ -17,6 +17,9 @@ jobs:
       packages: write # push the image, signature and attestations to GHCR
       id-token: write # keyless signing: prove this workflow's identity to Sigstore
       attestations: write # store attestations on GitHub
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      image: ${{ steps.meta.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,3 +95,60 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
+
+  bump:
+    name: Open the image bump pull request
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the bump branch
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.image.outputs.version }}
+      IMAGE: ${{ needs.image.outputs.image }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Update appVersion
+        id: update
+        run: |
+          sed -i -E "s/^appVersion:.*/appVersion: \"${VERSION}\"/" charts/pulse/Chart.yaml
+          if git diff --quiet; then
+            echo "The chart already deploys ${VERSION}, nothing to do."
+          else
+            git diff
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Pull requests opened with GITHUB_TOKEN do not start CI, so check the chart here.
+      - name: Check that both environments render the new image
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          for env in dev prod; do
+            helm lint charts/pulse -f "charts/pulse/values-${env}.yaml"
+            helm template pulse charts/pulse -f "charts/pulse/values-${env}.yaml" \
+              | grep -F "image: \"${IMAGE}:${VERSION}\""
+          done
+      - name: Open the pull request
+        if: steps.update.outputs.changed == 'true'
+        env:
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          branch="bump-pulse-${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Deploy pulse ${VERSION}"
+          git push --force origin "$branch"
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          Deploys \`${IMAGE}:${VERSION}\`, which was scanned, signed and attested in [this run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}).
+
+          Merging this rolls the new version out to every environment through Argo CD. Reverting it rolls back.
+
+          CI does not start on its own here, because GitHub ignores events created with \`GITHUB_TOKEN\`. Close and reopen this pull request to run it.
+          EOF
+          # On a rerun the pull request already exists, and the push above updated it.
+          gh pr create --base "$BASE" --head "$branch" --title "Deploy pulse ${VERSION}" --body-file "$RUNNER_TEMP/body.md" \
+            || gh pr view "$branch" \
+            || { echo "::error::Could not open the pull request. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests, then rerun this job."; exit 1; }
