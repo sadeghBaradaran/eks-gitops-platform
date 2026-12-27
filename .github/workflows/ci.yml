@@ -59,8 +59,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [app, chart]
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Create kind cluster and install Argo CD
         run: make local-cluster local-argocd
       - name: Deploy through Argo CD and test
