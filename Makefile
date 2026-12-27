@@ -3,10 +3,10 @@ KIND_CLUSTER         := gitops-local
 ENV                  ?= dev
 TF                   := terraform -chdir=terraform
 
-.PHONY: help test lint local-up local-down argocd-ui argocd-password app tf-init tf-plan tf-apply tf-destroy
+.PHONY: help test lint local-up local-cluster local-argocd local-down e2e argocd-ui argocd-password app tf-init tf-plan tf-apply tf-destroy
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
 
 test: ## Run the Go tests
 	cd app && go test ./...
@@ -18,13 +18,20 @@ lint: ## Lint the chart and Terraform
 
 # ---- Local: kind cluster, no cloud cost ----
 
-local-up: ## Create a kind cluster, install Argo CD, apply the root app
-	kind create cluster --config local/kind-config.yaml
-	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
-		--version $(ARGOCD_CHART_VERSION) -n argocd --create-namespace \
-		-f gitops/argocd/values.yaml --wait
+local-up: local-cluster local-argocd ## Create a kind cluster, install Argo CD, apply the root app
 	kubectl apply -f gitops/root-local.yaml
 	@echo "Argo CD is syncing. Run 'make argocd-ui' and 'make argocd-password'."
+
+local-cluster: ## Create the kind cluster only
+	kind create cluster --config local/kind-config.yaml
+
+local-argocd: ## Install Argo CD into the current cluster
+	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
+		--version $(ARGOCD_CHART_VERSION) -n argocd --create-namespace \
+		-f gitops/argocd/values.yaml --wait --timeout 10m
+
+e2e: ## Test the GitOps flow on the kind cluster (REVISION=main by default)
+	KIND_CLUSTER=$(KIND_CLUSTER) ./scripts/e2e.sh
 
 local-down: ## Delete the kind cluster
 	kind delete cluster --name $(KIND_CLUSTER)

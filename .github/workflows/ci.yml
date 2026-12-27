@@ -54,3 +54,17 @@ jobs:
             terraform -chdir=$dir init -backend=false -input=false
             terraform -chdir=$dir validate
           done
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [app, chart]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create kind cluster and install Argo CD
+        run: make local-cluster local-argocd
+      - name: Deploy through Argo CD and test
+        run: make e2e
+        env:
+          # Pull requests test their own commit; pushes to main test the root app.
+          REVISION: ${{ github.event.pull_request.head.sha || 'main' }}
