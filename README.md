@@ -111,6 +111,7 @@ make tf-destroy ENV=dev
 - **Graceful shutdown:** on `SIGTERM` the service fails readiness first, waits for the Service to stop routing to it, then drains in-flight requests. Rolling updates drop no requests.
 - **GitHub Actions are pinned to commit SHAs**, with the version in a comment. A tag can be moved to other code after review; a commit cannot. In March 2026 attackers [moved almost every `trivy-action` tag](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) to code that stole CI secrets.
 - **CI jobs start with no permissions** (`permissions: {}`) and each job requests only the scopes it uses, so a compromised step can do little with its token.
+- **Trivy blocks a merge only on HIGH or CRITICAL findings that have a fix.** A gate that fails on things nobody can fix gets switched off. The policy is in `trivy.yaml`, so `trivy config .` gives the same answer on a laptop. Accepted findings are in `.trivyignore.yaml`, each limited to one file with a written reason. Results also go to GitHub code scanning, and a weekly run catches CVEs published after the last commit.
 
 ## Releasing a new app version
 
