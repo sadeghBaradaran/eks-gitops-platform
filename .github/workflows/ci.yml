@@ -68,3 +68,12 @@ jobs:
         env:
           # Pull requests test their own commit; pushes to main test the root app.
           REVISION: ${{ github.event.pull_request.head.sha || 'main' }}
+      - name: Show cluster state on failure
+        if: failure()
+        run: |
+          kubectl get nodes,pods -A -o wide
+          kubectl -n argocd describe pods | grep -E '^Name:|Reason:|Exit Code:|Restart Count:|Limits:|memory:|Warning' || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40
+          for d in argocd-server argocd-repo-server; do
+            kubectl -n argocd logs "deploy/$d" --tail=30 || true
+          done

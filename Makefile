@@ -28,7 +28,7 @@ local-cluster: ## Create the kind cluster only
 local-argocd: ## Install Argo CD into the current cluster
 	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
 		--version $(ARGOCD_CHART_VERSION) -n argocd --create-namespace \
-		-f gitops/argocd/values.yaml --wait --timeout 10m
+		-f gitops/argocd/values.yaml --wait --timeout 5m
 
 e2e: ## Test the GitOps flow on the kind cluster (REVISION=main by default)
 	KIND_CLUSTER=$(KIND_CLUSTER) ./scripts/e2e.sh
