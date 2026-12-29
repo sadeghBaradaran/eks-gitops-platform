@@ -112,12 +112,33 @@ make tf-destroy ENV=dev
 - **GitHub Actions are pinned to commit SHAs**, with the version in a comment. A tag can be moved to other code after review; a commit cannot. In March 2026 attackers [moved almost every `trivy-action` tag](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) to code that stole CI secrets.
 - **CI jobs start with no permissions** (`permissions: {}`) and each job requests only the scopes it uses, so a compromised step can do little with its token.
 - **Trivy blocks a merge only on HIGH or CRITICAL findings that have a fix.** A gate that fails on things nobody can fix gets switched off. The policy is in `trivy.yaml`, so `trivy config .` gives the same answer on a laptop. Accepted findings are in `.trivyignore.yaml`, each limited to one file with a written reason. Results also go to GitHub code scanning, and a weekly run catches CVEs published after the last commit.
+- **Keyless signing instead of a signing key.** cosign exchanges the workflow's GitHub OIDC token for a short-lived certificate, so there is no private key to store, leak or rotate. The image is signed by digest, because a tag can be moved to another image.
+- **Images are on GHCR, not ECR**, so the project runs without an AWS account. On EKS, ECR is the natural alternative: nodes pull through IAM instead of a public package, and CI can push with an OIDC role.
 
 ## Releasing a new app version
 
-1. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The release workflow builds a multi-arch image and pushes it to `ghcr.io/sadeghbaradaran/pulse:0.1.0`.
+1. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The release workflow scans the image, pushes a multi-arch build to `ghcr.io/sadeghbaradaran/pulse:0.1.0`, signs it, and attaches an SBOM and build provenance.
 2. The first time only: make the `pulse` package public in GitHub → Packages, so clusters can pull it without credentials.
 3. Bump `appVersion` in `charts/pulse/Chart.yaml` and merge. Argo CD rolls it out.
+
+## Verify a release
+
+Releases after v0.1.0 are signed with [cosign](https://docs.sigstore.dev/) (version 3). There is no public key to fetch: the signature proves that the image was built by this repository's release workflow, from that exact tag.
+
+```bash
+VERSION=0.1.1
+cosign verify "ghcr.io/sadeghbaradaran/pulse:${VERSION}" \
+  --certificate-identity "https://github.com/sadeghBaradaran/eks-gitops-platform/.github/workflows/release.yml@refs/tags/v${VERSION}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The provenance (which commit and workflow built the image) and the SBOM (what is inside it) are signed attestations, checked with the GitHub CLI:
+
+```bash
+gh attestation verify "oci://ghcr.io/sadeghbaradaran/pulse:${VERSION}" --repo sadeghBaradaran/eks-gitops-platform
+gh attestation verify "oci://ghcr.io/sadeghbaradaran/pulse:${VERSION}" --repo sadeghBaradaran/eks-gitops-platform \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
 
 ## Roadmap
 
