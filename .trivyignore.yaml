@@ -1,0 +1,29 @@
+# Findings accepted on purpose. Each entry is limited to one file and says why.
+# To review them: trivy config --show-suppressed .
+misconfigurations:
+  - id: AWS-0040 # EKS public endpoint enabled
+    paths:
+      - terraform-aws-modules/eks/aws/main.tf
+    statement: >-
+      The demo cluster must be reachable from a laptop without a VPN. Every request
+      still needs IAM authentication and an EKS access entry. A real setup would use
+      the private endpoint.
+  - id: AWS-0041 # EKS public endpoint open to 0.0.0.0/0
+    paths:
+      - terraform-aws-modules/eks/aws/main.tf
+    statement: >-
+      Same trade-off as AWS-0040: there is no fixed office or VPN range to allow.
+      Set endpoint_public_access_cidrs in terraform/main.tf once there is one.
+  - id: AWS-0104 # node security group allows all egress
+    paths:
+      - terraform-aws-modules/eks/aws/node_groups.tf
+    statement: >-
+      Nodes pull images from GHCR and call AWS APIs through the NAT gateway. Those
+      addresses change, and security groups cannot filter by domain name.
+  - id: AWS-0132 # state bucket not encrypted with a customer managed key
+    paths:
+      - terraform/bootstrap/main.tf
+    statement: >-
+      The bucket is encrypted with SSE-S3, versioned, and blocks public access. A
+      customer managed KMS key adds cost and key management, and pays off when
+      several teams or accounts need separate access to the state.

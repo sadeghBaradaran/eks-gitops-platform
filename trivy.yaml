@@ -1,0 +1,17 @@
+# Trivy reads this file automatically from the repository root.
+severity:
+  - HIGH
+  - CRITICAL
+ignorefile: .trivyignore.yaml
+
+vulnerability:
+  ignore-unfixed: true # a finding nobody can fix yet should not block a merge
+
+misconfiguration:
+  # Scan what production runs, not the chart and module defaults.
+  helm:
+    values:
+      - charts/pulse/values-prod.yaml
+  terraform:
+    vars:
+      - terraform/envs/prod.tfvars

@@ -1,0 +1,68 @@
+name: Security
+
+# The policy (severities, ignored findings, scan inputs) lives in trivy.yaml, so
+# `trivy config .` gives the same result on a laptop as it does here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1" # New CVEs appear without a commit, so rescan weekly.
+
+# No default permissions: each job asks for what it needs.
+permissions: {}
+
+env:
+  TRIVY_VERSION: v0.77.0
+
+jobs:
+  image:
+    name: Image vulnerabilities
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+      - name: Build image (no push)
+        run: docker build -t pulse:scan app
+      - name: Scan to SARIF
+        run: trivy image --format sarif --output trivy-image.sarif pulse:scan
+      - name: Upload to code scanning
+        # Pull requests from forks get a read-only token and cannot upload.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+      - name: Fail on fixable HIGH or CRITICAL vulnerabilities
+        run: trivy image --exit-code 1 pulse:scan
+
+  config:
+    name: Terraform, Helm and Dockerfile config
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+      - name: Scan to SARIF
+        run: trivy config --format sarif --output trivy-config.sarif .
+      - name: Upload to code scanning
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+      - name: Fail on HIGH or CRITICAL misconfigurations
+        run: trivy config --exit-code 1 .
