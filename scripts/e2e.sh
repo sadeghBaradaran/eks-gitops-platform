@@ -5,7 +5,7 @@
 # REVISION is the Git revision Argo CD deploys. With "main" the root Application
 # is used, exactly as in a real cluster. For any other revision the child
 # Applications are applied directly, because the ones in Git track main.
-set -euo pipefail
+set -Eeuo pipefail # -E: run the ERR trap for failures inside k() too
 
 REVISION="${REVISION:-main}"
 CLUSTER="${KIND_CLUSTER:-gitops-local}"
@@ -19,6 +19,7 @@ debug() {
   echo "--- e2e failed, cluster state:"
   k -n argocd get applications -o wide || true
   k -n argocd get applications -o jsonpath='{range .items[*]}{.metadata.name}{": "}{.status.conditions}{"\n"}{end}' || true
+  k -n argocd get application pulse -o jsonpath='{.status.operationState.phase}{": "}{.status.operationState.message}{"\n"}' || true
   k -n pulse get all || true
   k -n pulse get events --sort-by=.lastTimestamp | tail -20 || true
 }
@@ -55,8 +56,10 @@ grep -q "\"version\":\"${VERSION}\"" <<<"$BODY"
 grep -q '"env":"dev"' <<<"$BODY"
 
 echo "==> Argo CD reverts manual changes (selfHeal)"
+# Change targetPort, not port: port is the merge key of the list, so re-applying
+# the manifest would add a second "http" port instead of restoring the first.
 k -n pulse patch service pulse --type=json \
-  -p '[{"op": "replace", "path": "/spec/ports/0/port", "value": 9999}]'
-k -n pulse wait --for=jsonpath='{.spec.ports[0].port}'=80 service/pulse --timeout=180s
+  -p '[{"op": "replace", "path": "/spec/ports/0/targetPort", "value": 9999}]'
+k -n pulse wait --for=jsonpath='{.spec.ports[0].targetPort}'=http service/pulse --timeout=180s
 
 echo "==> e2e passed"
