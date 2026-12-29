@@ -5,15 +5,19 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: read
+# No default permissions: each job asks for what it needs.
+permissions: {}
 
 jobs:
   app:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: app/go.mod
           cache-dependency-path: app/go.sum
@@ -26,16 +30,20 @@ jobs:
 
   chart:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Lint
         run: |
           helm lint charts/pulse -f charts/pulse/values-dev.yaml
           helm lint charts/pulse -f charts/pulse/values-prod.yaml
       - name: Validate rendered manifests against the Kubernetes schema
         run: |
-          go install github.com/yannh/kubeconform/cmd/kubeconform@latest
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
           for env in dev prod; do
             helm template pulse charts/pulse -f charts/pulse/values-$env.yaml \
               | "$(go env GOPATH)/bin/kubeconform" -strict -summary
@@ -43,9 +51,13 @@ jobs:
 
   terraform:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       - run: terraform fmt -recursive -check
         working-directory: terraform
       - name: Validate
