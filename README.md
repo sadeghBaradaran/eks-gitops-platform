@@ -109,6 +109,8 @@ make tf-destroy ENV=dev
 - **Spot nodes for dev, with two instance types.** This is cheaper, and two types lower the odds of capacity errors. Prod stays on-demand.
 - **Hardened pods by default:** non-root distroless image, read-only root filesystem, all capabilities dropped, seccomp `RuntimeDefault`, no service account token mounted, and pods spread across zones.
 - **Graceful shutdown:** on `SIGTERM` the service fails readiness first, waits for the Service to stop routing to it, then drains in-flight requests. Rolling updates drop no requests.
+- **GitHub Actions are pinned to commit SHAs**, with the version in a comment. A tag can be moved to other code after review; a commit cannot. In March 2026 attackers [moved almost every `trivy-action` tag](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) to code that stole CI secrets.
+- **CI jobs start with no permissions** (`permissions: {}`) and each job requests only the scopes it uses, so a compromised step can do little with its token.
 
 ## Releasing a new app version
 
