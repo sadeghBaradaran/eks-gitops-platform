@@ -50,7 +50,9 @@ terraform/
   envs/               Per-environment tfvars and backend config
   *.tf                VPC, EKS, Argo CD
 local/                kind cluster config
-.github/workflows/    CI (test, lint, validate) and image release
+scripts/e2e.sh        End-to-end test of the GitOps flow
+.devcontainer/        Codespaces setup with every tool installed
+.github/workflows/    CI (test, lint, validate, end-to-end) and image release
 ```
 
 ## Quick start: local (free)
@@ -63,6 +65,16 @@ make argocd-password   # admin password
 make argocd-ui         # http://localhost:8081, user: admin
 make app               # http://localhost:8080
 make local-down
+```
+
+**Not enough memory for a local cluster?** Give Docker at least 4 GB, or open the repo in GitHub Codespaces: the dev container has every tool installed, and the same `make` commands work there.
+
+## End-to-end test
+
+Every pull request creates a real kind cluster in CI, installs Argo CD, and deploys that commit through it. The test then checks that the service answers with the right version, and that Argo CD reverts a manual change. Run it on your own cluster with:
+
+```bash
+make local-cluster local-argocd e2e
 ```
 
 ## Deploy to AWS

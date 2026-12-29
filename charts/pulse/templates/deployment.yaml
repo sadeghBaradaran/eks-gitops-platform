@@ -30,6 +30,9 @@ spec:
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
+        # Numeric, so the kubelet can verify the user is not root. 65532 is distroless nonroot.
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       topologySpreadConstraints:

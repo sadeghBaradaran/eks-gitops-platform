@@ -66,3 +66,28 @@ jobs:
             terraform -chdir=$dir init -backend=false -input=false
             terraform -chdir=$dir validate
           done
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [app, chart]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Create kind cluster and install Argo CD
+        run: make local-cluster local-argocd
+      - name: Deploy through Argo CD and test
+        run: make e2e
+        env:
+          # Pull requests test their own commit; pushes to main test the root app.
+          REVISION: ${{ github.event.pull_request.head.sha || 'main' }}
+      - name: Show cluster state on failure
+        if: failure()
+        run: |
+          kubectl get nodes,pods -A -o wide
+          kubectl -n argocd describe pods | grep -E '^Name:|Reason:|Exit Code:|Restart Count:|Limits:|memory:|Warning' || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40
+          for d in argocd-server argocd-repo-server; do
+            kubectl -n argocd logs "deploy/$d" --tail=30 || true
+          done
