@@ -114,12 +114,35 @@ make tf-destroy ENV=dev
 - **Trivy blocks a merge only on HIGH or CRITICAL findings that have a fix.** A gate that fails on things nobody can fix gets switched off. The policy is in `trivy.yaml`, so `trivy config .` gives the same answer on a laptop. Accepted findings are in `.trivyignore.yaml`, each limited to one file with a written reason. Results also go to GitHub code scanning, and a weekly run catches CVEs published after the last commit.
 - **Keyless signing instead of a signing key.** cosign exchanges the workflow's GitHub OIDC token for a short-lived certificate, so there is no private key to store, leak or rotate. The image is signed by digest, because a tag can be moved to another image.
 - **Images are on GHCR, not ECR**, so the project runs without an AWS account. On EKS, ECR is the natural alternative: nodes pull through IAM instead of a public package, and CI can push with an OIDC role.
+- **A release opens a pull request; it does not write to `main`.** A person decides when to deploy, and Git history shows who did. The workflow uses the built-in `GITHUB_TOKEN`, so there is no extra token to store. The cost is that GitHub does not start CI on pull requests created with that token. The release job therefore lints and renders the chart before opening it, and closing and reopening the pull request runs full CI.
 
-## Releasing a new app version
+## Delivery pipeline
 
-1. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The release workflow scans the image, pushes a multi-arch build to `ghcr.io/sadeghbaradaran/pulse:0.1.0`, signs it, and attaches an SBOM and build provenance.
-2. The first time only: make the `pulse` package public in GitHub → Packages, so clusters can pull it without credentials.
-3. Bump `appVersion` in `charts/pulse/Chart.yaml` and merge. Argo CD rolls it out.
+```mermaid
+flowchart LR
+  pr([Pull request]) --> ci[Test, lint, validate]
+  pr --> gate{Trivy: image and config}
+  ci --> merge[Merge to main]
+  gate -->|no fixable HIGH or CRITICAL| merge
+
+  merge --> tag([Push tag v1.2.3])
+  tag --> scan{Trivy: image}
+  scan --> push[Push to GHCR]
+  push --> sign[cosign: sign the digest]
+  sign --> attest[Attest SBOM and provenance]
+  attest --> bump[Open image bump PR]
+  bump -->|a person merges| argocd[Argo CD rolls it out]
+```
+
+To release a new version:
+
+1. Push a tag: `git tag v0.1.1 && git push origin v0.1.1`. The release workflow scans, publishes, signs and attests `ghcr.io/sadeghbaradaran/pulse:0.1.1`, then opens a pull request that sets `appVersion` in `charts/pulse/Chart.yaml`.
+2. Merge that pull request. Argo CD rolls the version out. To roll back, revert it.
+
+One-time setup:
+
+- Make the `pulse` package public in GitHub → Packages, so clusters can pull it without credentials.
+- Turn on **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
 
 ## Verify a release
 
@@ -142,7 +165,7 @@ gh attestation verify "oci://ghcr.io/sadeghbaradaran/pulse:${VERSION}" --repo sa
 
 ## Roadmap
 
-- [ ] CI/CD with security gates: image scanning, signing, and automatic image bumps (no manual step 3)
+- [x] CI/CD with security gates: image scanning, signing, and automatic image bumps
 - [ ] Observability: Prometheus, Grafana, Loki, and OpenTelemetry, deployed through Argo CD
 - [ ] Ingress through the AWS Load Balancer Controller with Pod Identity
 - [ ] Chaos and cost lab: failure drills with postmortems, plus an Infracost report
