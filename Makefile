@@ -25,7 +25,7 @@ local-up: local-cluster local-argocd ## Create a kind cluster, install Argo CD, 
 local-cluster: ## Create the kind cluster only
 	kind create cluster --config local/kind-config.yaml
 
-local-images: ## Pull the Argo CD images with retries and load them into kind
+local-images: ## Pull the Argo CD images on the kind nodes, with retries
 	KIND_CLUSTER=$(KIND_CLUSTER) ARGOCD_CHART_VERSION=$(ARGOCD_CHART_VERSION) ./scripts/preload-argocd-images.sh
 
 local-argocd: ## Install Argo CD into the current cluster
