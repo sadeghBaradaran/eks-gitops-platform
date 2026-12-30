@@ -51,6 +51,7 @@ terraform/
   *.tf                VPC, EKS, Argo CD
 local/                kind cluster config
 scripts/e2e.sh        End-to-end test of the GitOps flow
+scripts/preload-*.sh  Pulls the Argo CD images with retries for CI
 .devcontainer/        Codespaces setup with every tool installed
 .github/workflows/    CI (test, lint, validate, end-to-end) and image release
 ```
