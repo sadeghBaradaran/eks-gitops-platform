@@ -3,7 +3,7 @@ KIND_CLUSTER         := gitops-local
 ENV                  ?= dev
 TF                   := terraform -chdir=terraform
 
-.PHONY: help test lint local-up local-cluster local-argocd local-down e2e argocd-ui argocd-password app tf-init tf-plan tf-apply tf-destroy
+.PHONY: help test lint local-up local-cluster local-images local-argocd local-down e2e argocd-ui argocd-password app tf-init tf-plan tf-apply tf-destroy
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -24,6 +24,9 @@ local-up: local-cluster local-argocd ## Create a kind cluster, install Argo CD, 
 
 local-cluster: ## Create the kind cluster only
 	kind create cluster --config local/kind-config.yaml
+
+local-images: ## Pull the Argo CD images on the kind nodes, with retries
+	KIND_CLUSTER=$(KIND_CLUSTER) ARGOCD_CHART_VERSION=$(ARGOCD_CHART_VERSION) ./scripts/preload-argocd-images.sh
 
 local-argocd: ## Install Argo CD into the current cluster
 	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
